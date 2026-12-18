@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Set up gts.el, the Emacs package for viewing, adding, and completing Google Tasks with Dired-style keys.">
+  <title>gts.el — Google Tasks in Emacs</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="alternate" hreflang="ja" href="./index.html">
+  <link rel="alternate" hreflang="en" href="./en.html">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header" id="top">
+    <div class="wrap bar">
+      <a class="wordmark" href="./en.html">gts.el</a>
+      <nav class="languages" aria-label="Language">
+        <a href="./index.html" lang="ja" hreflang="ja">日本語</a>
+        <a href="./en.html" lang="en" hreflang="en" aria-current="page">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="intro">
+      <div>
+        <h1 id="intro">Google Tasks<br>in Emacs</h1>
+        <p>Move through your list as you would in Dired. Press <kbd>a</kbd> to add a task, <kbd>d</kbd> to mark tasks, and <kbd>x</kbd> to complete the marked tasks together.</p>
+        <div class="actions">
+          <a class="button" href="./gts.zip" download>Download gts.el (ZIP)</a>
+          <a href="#setup">View setup guide</a>
+        </div>
+      </div>
+
+      <figure class="preview">
+        <div class="buffer">
+          <p class="buffer-title">*Google Tasks: Personal*</p>
+          <table aria-label="Example Google Tasks list">
+            <thead><tr><th scope="col">Due</th><th scope="col">Task</th></tr></thead>
+            <tbody>
+              <tr class="current"><td>2026-12-22</td><td>Return library books</td></tr>
+              <tr><td>2026-12-23</td><td>Choose travel dates</td></tr>
+              <tr><td></td><td>Write a shopping list</td></tr>
+            </tbody>
+          </table>
+          <p class="mode-line">Google Tasks</p>
+        </div>
+        <figcaption>Example list opened with <code>M-x gts</code></figcaption>
+      </figure>
+    </section>
+
+    <section class="guide" id="setup" aria-labelledby="setup-heading">
+      <div class="wrap guide-inner">
+        <div>
+          <h2 id="setup-heading">Set up gts.el</h2>
+          <p>This release targets GNU Emacs 31.1 on macOS. First-time authorization requires an Emacs build with SQLite 3.40 or later and a browser on the same Mac.</p>
+          <ol class="steps">
+            <li>
+              <h3>Create an OAuth client in Google Cloud</h3>
+              <p>Enable the Google Tasks API in your project and configure the OAuth consent screen. Create a Desktop app client, then keep its client ID and client secret handy. If your external app is in testing, add the Google account you plan to use as a test user. <a href="https://developers.google.com/identity/protocols/oauth2/native-app">Google’s setup guide</a></p>
+            </li>
+            <li>
+              <h3>Install gts.el</h3>
+              <p>Extract the ZIP, run <code>M-x package-install-file RET</code>, and select <code>gts.el</code>.</p>
+            </li>
+            <li>
+              <h3>Add credentials to .authinfo</h3>
+              <p>Add this line to <code>~/.authinfo</code>. Use the OAuth client ID for <code>login</code> and the client secret for <code>password</code>. Set the file permissions to <code>0600</code>.</p>
+              <pre><code>machine oauth2.googleapis.com login YOUR_CLIENT_ID port gts-client password YOUR_CLIENT_SECRET</code></pre>
+              <p>gts.el uses the first matching <code>gts-client</code> entry. To choose another client, set <code>gts-client-id</code> in Emacs.</p>
+              <p>If you customize <code>auth-sources</code>, put your writable <code>~/.authinfo</code> first to save the authorization in that file.</p>
+            </li>
+            <li>
+              <h3>Authorize in your browser and open a list</h3>
+              <p>Run <code>M-x gts</code>. If prompted, grant access to Google Tasks in your browser. Return to Emacs to open a list. Run <code>M-x gts-save-authorization</code> to keep your authorization across Emacs restarts.</p>
+            </li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>List shortcuts</h2>
+          <p><code>M-x gts</code> reopens the last list you chose. If you have no saved list or it cannot be loaded, choose from the available task lists. To switch lists, press <kbd>l</kbd> or run <code>M-x gts-select-list</code>.</p>
+          <dl class="keys">
+            <dt><kbd>n</kbd> / <kbd>p</kbd></dt>
+            <dd>Move to the next or previous row</dd>
+            <dt><kbd>g</kbd></dt>
+            <dd>Refresh the list</dd>
+            <dt><kbd>l</kbd></dt>
+            <dd>Choose another task list</dd>
+            <dt><kbd>a</kbd></dt>
+            <dd>Add a task by entering its title</dd>
+            <dt><kbd>d</kbd></dt>
+            <dd>Mark the current task for completion</dd>
+            <dt><kbd>u</kbd></dt>
+            <dd>Unmark the current task</dd>
+            <dt><kbd>x</kbd></dt>
+            <dd>Confirm and complete the marked tasks</dd>
+            <dt><kbd>q</kbd></dt>
+            <dd>Close the list</dd>
+          </dl>
+          <div class="reconnect">
+            <h3>Renew authorization</h3>
+            <p>If your saved refresh token expires, <code>M-x gts</code> starts browser authorization again. Remove the old <code>port gts-refresh</code> entry for that client ID, then run <code>M-x gts-save-authorization</code>.</p>
+            <p>Google Tasks refresh tokens issued to external apps in testing expire after seven days. <a href="https://developers.google.com/identity/protocols/oauth2#expiration">Google’s refresh token expiration rules</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap bar">
+      <span>gts.el 0.1.1 · <a href="https://chiilabo.jp/">chiilabo</a> · <a href="./LICENSE">MIT</a></span>
+      <a href="#top">Back to top</a>
+    </div>
+  </footer>
+</body>
+</html>

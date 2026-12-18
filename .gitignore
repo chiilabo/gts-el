@@ -1,0 +1,22 @@
+# Compiled
+*.elc
+
+# Packaging
+.cask/
+.eask/
+.eldev/
+.keg/
+
+# Built distribution
+dist/
+
+# Backup files
+*~
+
+# macOS metadata
+.DS_Store
+
+# Undo-tree save-files
+*.~undo-tree
+
+/private/

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Dired に近い操作で Google Tasks の一覧、追加、完了ができる Emacs パッケージ gts.el の使い方。">
+  <title>gts.el — Emacs で Google Tasks</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="alternate" hreflang="ja" href="./index.html">
+  <link rel="alternate" hreflang="en" href="./en.html">
+</head>
+<body>
+  <a class="skip-link" href="#main">本文へ移動</a>
+  <header class="site-header" id="top">
+    <div class="wrap bar">
+      <a class="wordmark" href="./index.html">gts.el</a>
+      <nav class="languages" aria-label="言語">
+        <a href="./index.html" lang="ja" hreflang="ja" aria-current="page">日本語</a>
+        <a href="./en.html" lang="en" hreflang="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="intro">
+      <div>
+        <h1 id="intro">Emacs で<br>Google Tasks</h1>
+        <p>Dired のように行を移動し、<kbd>a</kbd> でタスクを追加。<kbd>d</kbd> でマークしたタスクを <kbd>x</kbd> でまとめて完了できます。</p>
+        <div class="actions">
+          <a class="button" href="./gts.zip" download>gts.el をダウンロード（ZIP）</a>
+          <a href="#setup">セットアップを見る</a>
+        </div>
+      </div>
+
+      <figure class="preview">
+        <div class="buffer">
+          <p class="buffer-title">*Google Tasks: 個人*</p>
+          <table aria-label="Google Tasks の一覧例">
+            <thead><tr><th scope="col">Due</th><th scope="col">Task</th></tr></thead>
+            <tbody>
+              <tr class="current"><td>2026-12-22</td><td>図書館の本を返す</td></tr>
+              <tr><td>2026-12-23</td><td>旅行の日程を決める</td></tr>
+              <tr><td></td><td>買い物リストを書く</td></tr>
+            </tbody>
+          </table>
+          <p class="mode-line">Google Tasks</p>
+        </div>
+        <figcaption><code>M-x gts</code> でリストを選んだときの表示例</figcaption>
+      </figure>
+    </section>
+
+    <section class="guide" id="setup" aria-labelledby="setup-heading">
+      <div class="wrap guide-inner">
+        <div>
+          <h2 id="setup-heading">セットアップ</h2>
+          <p>対象は macOS の GNU Emacs 31.1 です。初回認可には SQLite 3.40 以上を組み込んだ Emacs と、同じ Mac で開けるブラウザが必要です。</p>
+          <ol class="steps">
+            <li>
+              <h3>Google Cloud で OAuth クライアントを作る</h3>
+              <p>プロジェクトで Google Tasks API を有効にし、OAuth の同意画面を設定します。種類に「デスクトップ アプリ」を選び、発行されたクライアント ID とクライアントシークレットを控えます。外部向けのテスト公開を使う場合は、利用するアカウントをテストユーザーに追加します。 <a href="https://developers.google.com/identity/protocols/oauth2/native-app">Google の設定ガイド</a></p>
+            </li>
+            <li>
+              <h3>gts.el をインストールする</h3>
+              <p>ZIP を展開し、<code>M-x package-install-file RET</code> で中の <code>gts.el</code> を選びます。</p>
+            </li>
+            <li>
+              <h3>.authinfo に認証情報を記入する</h3>
+              <p><code>~/.authinfo</code> に次の 1 行を追加します。<code>login</code> にはクライアント ID、<code>password</code> にはクライアントシークレットを指定します。ファイルの権限は <code>0600</code> にします。</p>
+              <pre><code>machine oauth2.googleapis.com login YOUR_CLIENT_ID port gts-client password YOUR_CLIENT_SECRET</code></pre>
+              <p>最初に一致する <code>gts-client</code> のエントリが使われます。別のクライアントを選ぶには <code>gts-client-id</code> を Emacs で設定します。</p>
+              <p><code>auth-sources</code> を変更している場合は、保存先にしたい書き込み可能な <code>~/.authinfo</code> を検索順の先頭に置きます。</p>
+            </li>
+            <li>
+              <h3>ブラウザで認可し、リストを開く</h3>
+              <p><code>M-x gts</code> を実行します。認可が必要ならブラウザで Google Tasks へのアクセスを許可します。Emacs に戻るとリストを開けます。再起動後も認可を使うには <code>M-x gts-save-authorization</code> で保存します。</p>
+            </li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>一覧のキー操作</h2>
+          <p><code>M-x gts</code> は前回選んだリストを開きます。初回や前回のリストを取得できないときは、取得できたタスクリストから選びます。別のリストに切り替えるには <kbd>l</kbd> または <code>M-x gts-select-list</code> を使います。</p>
+          <dl class="keys">
+            <dt><kbd>n</kbd> / <kbd>p</kbd></dt>
+            <dd>次の行 / 前の行</dd>
+            <dt><kbd>g</kbd></dt>
+            <dd>一覧を更新する</dd>
+            <dt><kbd>l</kbd></dt>
+            <dd>別のタスクリストを選ぶ</dd>
+            <dt><kbd>a</kbd></dt>
+            <dd>タイトルを入力して追加する</dd>
+            <dt><kbd>d</kbd></dt>
+            <dd>カーソル行を完了予定としてマークする</dd>
+            <dt><kbd>u</kbd></dt>
+            <dd>カーソル行のマークを解除する</dd>
+            <dt><kbd>x</kbd></dt>
+            <dd>確認後、マークしたタスクを完了する</dd>
+            <dt><kbd>q</kbd></dt>
+            <dd>一覧を閉じる</dd>
+          </dl>
+          <div class="reconnect">
+            <h3>認可をやり直す</h3>
+            <p>保存したリフレッシュトークンが失効すると、次に <code>M-x gts</code> を実行したときにブラウザ認可が始まります。同じクライアント ID の古い <code>port gts-refresh</code> 行を削除してから <code>M-x gts-save-authorization</code> で保存します。</p>
+            <p>外部向けのテスト公開で発行した Google Tasks のリフレッシュトークンは 7 日で期限切れになります。 <a href="https://developers.google.com/identity/protocols/oauth2#expiration">Google のトークン有効期限</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap bar">
+      <span>gts.el 0.1.1 · <a href="https://chiilabo.jp/">chiilabo</a> · <a href="./LICENSE">MIT</a></span>
+      <a href="#top">ページの先頭へ</a>
+    </div>
+  </footer>
+</body>
+</html>
