@@ -1,63 +1,72 @@
 # gts.el
 
-Emacs で Google Tasks の未完了タスクを一覧し、キーボードで追加・完了できるパッケージです。Dired に近い操作で行を移動できます。`gts.el` 1 ファイルで Google Tasks API に直接接続するため、別途 Google Tasks 用の CLI を導入する必要はありません。
+An Emacs package for capturing tasks from any buffer, viewing incomplete Google Tasks, and adding, editing, or completing tasks with keyboard shortcuts. Navigate the list with Dired-style keys. The single-file package connects directly to the Google Tasks API without requiring a separate command-line tool.
 
-## 動作環境
+## Requirements
 
-macOS の GNU Emacs 31.1 が対象です。ブラウザでの初回認可には、SQLite 3.40 以上を組み込んだ Emacs と、Emacs を実行している Mac 上で開けるブラウザが必要です。
+This release targets GNU Emacs 31.1 on macOS. First-time browser authorization requires an Emacs build with SQLite 3.40 or later and a browser on the same Mac.
 
-## インストールと初期設定
+## Installation and setup
 
-### 1. Google Cloud で OAuth クライアントを作る
+### 1. Create an OAuth client in Google Cloud
 
-1. Google Cloud のプロジェクトで **Google Tasks API** を有効にします。
-2. OAuth の同意画面を設定し、アプリケーションの種類に **デスクトップ アプリ** を選んで OAuth クライアントを作成します。外部向けのテスト公開を使う場合は、認可に使う Google アカウントをテストユーザーに追加します。
-3. 発行されたクライアント ID とクライアントシークレットを控えます。 [Google のデスクトップ OAuth ガイド](https://developers.google.com/identity/protocols/oauth2/native-app)
+1. Enable the **Google Tasks API** in your Google Cloud project.
+2. Configure the OAuth consent screen and create an OAuth client of type **Desktop app**. If your external app is in testing, add the Google account you plan to authorize as a test user.
+3. Keep the issued client ID and client secret handy. [Google's desktop OAuth guide](https://developers.google.com/identity/protocols/oauth2/native-app)
 
-### 2. Emacs と `.authinfo` を設定する
+### 2. Configure Emacs and `.authinfo`
 
-`M-x package-install-file RET` で [gts.el](gts.el) を選びます。`~/.authinfo` に次の 1 行を追加し、`login` にクライアント ID、`password` にクライアントシークレットを指定します。平文の `.authinfo` はファイルの権限を `0600` にします。
+Run `M-x package-install-file RET` and select [gts.el](gts.el). Add the following line to `~/.authinfo`, using your client ID for `login` and your client secret for `password`. Set the permissions of the plaintext `.authinfo` file to `0600`.
 
 ```netrc
 machine oauth2.googleapis.com login YOUR_CLIENT_ID port gts-client password YOUR_CLIENT_SECRET
 ```
 
-gts.el は `auth-sources` の検索順で `machine oauth2.googleapis.com` と `port gts-client` に最初に一致するエントリの `login` を使います。別のクライアントを選びたい場合は、`init.el` で `(setq gts-client-id "YOUR_CLIENT_ID")` を指定すると優先されます。
+gts.el uses the `login` of the first entry matching `machine oauth2.googleapis.com` and `port gts-client` in the `auth-sources` search order. To choose a specific client, set `(setq gts-client-id "YOUR_CLIENT_ID")` in your `init.el`. This setting takes precedence.
 
-`auth-sources` をカスタマイズしている場合は、書き込み可能な `~/.authinfo` を検索順の先頭に置くと、下の手順で同じファイルに認可を保存できます。
+If you customize `auth-sources`, put a writable `~/.authinfo` first in the search order so that you can save the authorization in the same file in the following step.
 
-### 3. ブラウザで認可する
+### 3. Authorize in your browser
 
-1. `M-x gts RET` を実行します。認可が必要ならブラウザが開くので、Google アカウントを選び、Google Tasks へのアクセスを許可します。
-2. Emacs に戻ると、前回のリストを開くか、タスクリストの選択画面を表示します。
-3. 再起動後も認可を使うには `M-x gts-save-authorization RET` を実行して保存を承認します。リフレッシュトークンは `auth-source` を通じて、同じホストとログインの `port gts-refresh` の項目として保存されます。
+1. Run `M-x gts RET`. If authorization is required, a browser opens. Choose your Google account and grant access to Google Tasks.
+2. Return to Emacs, which opens the last selected list or prompts you to choose a task list.
+3. To keep the authorization across restarts, run `M-x gts-save-authorization RET` and confirm the save. The refresh token is stored through `auth-source` in a `port gts-refresh` entry with the same host and login.
 
-ブラウザの応答待ちは `M-x gts-cancel-authorization` で取り消せます。認可だけを始めるには `M-x gts-authorize` を使います。
+Cancel pending browser authorization with `M-x gts-cancel-authorization`. To start authorization directly, use `M-x gts-authorize`.
 
-## タスクを操作する
+## Using gts.el
 
-一覧には未完了タスクの期限とタイトルが表示されます。`M-x gts` は、Emacs を再起動した後も前回選んだリストを開きます。記憶がない場合や前回のリストを取得できない場合は、取得できたタスクリストから選びます。別のリストに切り替えるには `l` または `M-x gts-select-list` を使います。
+The list displays due dates and titles of incomplete tasks. `M-x gts` reopens the last list you selected, even after restarting Emacs. If no list is saved or the previous list cannot be loaded, choose from the available task lists. To switch lists, press `l` or run `M-x gts-select-list`.
 
-| キー | 操作 |
+| Key | Action |
 | --- | --- |
-| `n` / `p` | 次の行 / 前の行 |
-| `g` | 現在のリストを更新 |
-| `l` | 別のタスクリストを選ぶ |
-| `a` | タイトルを入力してタスクを追加 |
-| `d` | カーソル行を完了予定としてマーク |
-| `u` | カーソル行のマークを解除 |
-| `x` | 確認後、マークしたタスクをまとめて完了 |
-| `q` | 一覧を閉じる |
+| `n` / `p` | Move to the next or previous row |
+| `g` | Refresh the current list |
+| `l` | Choose another task list |
+| `a` | Add a task by entering its title |
+| `e` | Edit the current task's title |
+| `d` | Mark the current task for completion |
+| `u` | Unmark the current task |
+| `x` | Confirm and complete the marked tasks together |
+| `q` | Close the list |
 
-`d` を押すと行の左端に `D` が付きます。複数行をマークしてから `x` で完了します。途中で失敗した場合は、成功済みの行を外し、残りのマークを保持します。追加や完了時に通信エラーが出た場合は、再実行の前に `g` で反映済みか確認できます。
+Pressing `d` adds a `D` marker to the left of the row. Mark multiple tasks and press `x` to complete them. If an operation fails partway through, successfully completed tasks are unmarked and the remaining marks are preserved. If a network error occurs while adding or completing tasks, press `g` to check whether the changes were applied before trying again.
 
-## 認可をやり直す
+### Capture tasks from any buffer
 
-外部向けのテスト公開で発行した Google Tasks のリフレッシュトークンは 7 日で期限切れになります。`M-x gts` の起動時に Google が保存済みトークンを拒否すると、ブラウザでの認可が始まります。成功後に同じクライアント ID の古い `port gts-refresh` 行を `.authinfo` から削除して、`M-x gts-save-authorization` で新しいトークンを保存します。 [Google のリフレッシュトークンの有効期限](https://developers.google.com/identity/protocols/oauth2#expiration)
+Select some text and run `M-x gts-send-task RET` to add the selected text as a task title to the last selected task list. If the remembered list is unavailable or you have never selected a list, choose a destination. Successful additions remember that choice for subsequent commands. You can continue working in the original buffer and open `M-x gts` later to review your tasks. Authorization starts automatically if needed.
 
-## 開発
+### Edit task titles
 
-リポジトリのルートから実行します。
+Move to a task in the list and press `e` to open its title in a separate editing buffer. Press `C-x C-s` to save the new title and return to the list, or `C-x C-k` to discard the edit. If saving fails, the editor retains your changes so you can try again.
+
+## Renewing authorization
+
+Google Tasks refresh tokens issued to external apps in testing expire after seven days. If Google rejects the saved refresh token when you run `M-x gts` or `M-x gts-send-task`, browser authorization starts again. After successful authorization, remove the old `port gts-refresh` entry for the same client ID from `.authinfo` and run `M-x gts-save-authorization` to save the new token. [Google's refresh token expiration rules](https://developers.google.com/identity/protocols/oauth2#expiration)
+
+## Development
+
+Run the following commands from the repository root.
 
 ```sh
 emacs -Q -L . -l gts.el
@@ -65,10 +74,19 @@ emacs -Q --batch -L . -l gts.el -l tests/gts-test.el -f ert-run-tests-batch-and-
 emacs -Q --batch -L . --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile gts.el
 ```
 
-実アカウントで手動確認する場合は、専用のテストリストで初回認可と保存、日本語タイトルの追加、完了、Emacs 再起動後の再取得を試します。現在の機能範囲は [初版の仕様](docs/spec.md) を参照してください。
+For manual testing with a real account, use a dedicated test list to check first-time authorization and saving, adding a task with a Japanese title, capturing selected text from another buffer, editing and canceling a title, completing tasks, and reloading the list after restarting Emacs. See the [specification (Japanese)](docs/spec.md) for the current feature set.
 
-## ライセンスと連絡先
+## Landing page
 
-[MIT License](LICENSE) © 2026 [chiilabo](https://chiilabo.jp/)。連絡先は [info@chiilabo.com](mailto:info@chiilabo.com) です。
+The static landing page is in `lp/gts-el/`. The English page is served at `/gts-el/` and the Japanese page at `/gts-el/ja/`. Both pages share the stylesheet and distribution files.
 
-日英 LP の配布 ZIP は `gts.el` と `LICENSE` を同梱します。LP 用の配布物を更新するには、リポジトリのルートで `zip -j -X lp/gts-el/gts.zip gts.el LICENSE` を実行します。
+The downloadable ZIP includes `gts.el` and `LICENSE`. The source viewer and standalone download use `gts.el.txt`. To update the distribution files, run the following commands from the repository root.
+
+```sh
+zip -j -X lp/gts-el/gts.zip gts.el LICENSE
+cp gts.el lp/gts-el/gts.el.txt
+```
+
+## License and contact
+
+[MIT License](LICENSE) © 2026 [chiilabo](https://chiilabo.jp/). Contact [info@chiilabo.com](mailto:info@chiilabo.com).

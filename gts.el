@@ -2,7 +2,7 @@
 
 ;; Author: chiilabo <info@chiilabo.com>
 ;; URL: https://chiilabo.jp/
-;; Version: 0.1.1
+;; Version: 0.1.2
 ;; Package-Requires: ((emacs "31.1"))
 ;; Keywords: convenience
 ;; Copyright (c) 2026 chiilabo
@@ -152,6 +152,8 @@ If replacing an existing entry, remove that entry from authinfo first."
 
 (defun gts--http (method url headers data callback)
   "Request URL asynchronously.  Call CALLBACK with JSON, error and HTTP status."
+  ;; Use a single completion path so that a response and a timeout cannot
+  ;; invoke the caller's callback twice.
   (let ((url-request-method method)
         (url-request-extra-headers headers)
         (url-request-data data)
@@ -377,6 +379,8 @@ If replacing an existing entry, remove that entry from authinfo first."
   "Open Google's authorization page and wait for a loopback response.
 Call ON-SUCCESS after receiving usable tokens, if provided."
   (interactive)
+  ;; The desktop OAuth flow uses a temporary loopback listener and PKCE.
+  ;; Keep the state and verifier in the session until Google responds.
   (when (or gts--authorization gts--refresh-waiters)
     (user-error "A Google Tasks authorization or token refresh is in progress"))
   (let* ((client (gts--configured-client))
@@ -425,6 +429,8 @@ Call ON-SUCCESS after receiving usable tokens, if provided."
         (gts--stop-listener session)))))
 
 (defun gts--api (method path parameters data callback)
+  ;; Share token acquisition and JSON encoding across Tasks API requests.
+  ;; Invalidate a rejected cached token so the next request can refresh it.
   (gts--get-access
    (lambda (token problem)
      (if problem
@@ -495,19 +501,25 @@ Call ON-SUCCESS after receiving usable tokens, if provided."
           (when temporary (delete-file temporary)))
       (file-error (message "gts: Could not remember the selected task list")))))
 
-(defun gts--task-path ()
-  (format "/lists/%s/tasks" (url-hexify-string gts--list-id)))
+(defun gts--task-path (&optional list-id)
+  (format "/lists/%s/tasks" (url-hexify-string (or list-id gts--list-id))))
+
+(defun gts--list-buffer (id)
+  (cl-find id (buffer-list) :test #'equal
+           :key (lambda (buffer)
+                  (buffer-local-value 'gts--list-id buffer))))
 
 (defun gts--one-line (title)
   (replace-regexp-in-string "[[:cntrl:]]" " " title))
 
 (defun gts--row (task)
-  (let ((due (gethash "due" task)))
+  (let ((due (gethash "due" task))
+        (title (gethash "title" task)))
     (list (gethash "id" task)
           (vector (if (and (stringp due) (>= (length due) 10))
                       (substring due 0 10)
                     "")
-                  (gts--one-line (gethash "title" task))))))
+                  (propertize (gts--one-line title) 'gts-task-title title)))))
 
 (defun gts--print-entry (id columns)
   (let ((start (point)))
@@ -522,12 +534,15 @@ Call ON-SUCCESS after receiving usable tokens, if provided."
   "g" #'gts-refresh
   "l" #'gts-select-list
   "a" #'gts-add
+  "e" #'gts-edit
   "d" #'gts-mark-for-completion
   "u" #'gts-unmark
   "x" #'gts-complete)
 
 (define-derived-mode gts-mode tabulated-list-mode "Google Tasks"
   "Major mode for a Google Tasks list."
+  ;; Reserve space for completion marks and restore them whenever
+  ;; tabulated-list redraws a row.
   (setq tabulated-list-format [("Due" 10 t) ("Task" 40 t)]
         tabulated-list-padding 2
         tabulated-list-printer #'gts--print-entry)
@@ -575,28 +590,132 @@ Call ON-SUCCESS after receiving usable tokens, if provided."
   (gts--refresh (lambda (problem)
                   (when problem (message "gts: %s" (gts--problem-message problem))))))
 
+(defun gts--checked-title (title)
+  (let ((text (string-trim title)))
+    (when (string-empty-p text) (user-error "Enter a task title"))
+    text))
+
+(defun gts--write-title (list-id title callback &optional task-id)
+  "Insert TITLE or update TASK-ID in LIST-ID, then call CALLBACK with a problem."
+  (let* ((buffer (gts--list-buffer list-id))
+         (path (gts--task-path list-id))
+         (method (if task-id "PATCH" "POST")))
+    (when task-id
+      (setq path (concat path "/" (url-hexify-string task-id))))
+    (cl-labels
+        ((start ()
+           (gts--api
+            method path nil `((title . ,title))
+            (lambda (_result problem)
+              (when (buffer-live-p buffer)
+                (with-current-buffer buffer (setq gts--busy nil)))
+              (funcall callback problem)
+              (unless problem
+                (when-let* ((list-buffer (gts--list-buffer list-id)))
+                  (with-current-buffer list-buffer
+                    (unless gts--busy (gts-refresh)))))))))
+      (if (buffer-live-p buffer)
+          (with-current-buffer buffer
+            (if gts--busy
+                (funcall callback "A request for this task list is in progress")
+              (gts--start-request #'start)))
+        (start)))))
+
 (defun gts-add (title)
   "Create a task with TITLE in the displayed list."
   (interactive (progn (gts--require-ready) (list (read-string "New task: "))))
   (gts--require-ready)
-  (let ((text (string-trim title))
-        (buffer (current-buffer)))
-    (when (string-empty-p text) (user-error "Enter a task title"))
-    (gts--start-request
-     (lambda ()
-       (gts--api
-        "POST" (gts--task-path) nil `((title . ,text))
-        (lambda (_result problem)
-          (when (buffer-live-p buffer)
-            (with-current-buffer buffer
-              (setq gts--busy nil)
-              (if problem
-                  (message "gts: %s. Press g to check the list before retrying"
-                           (gts--problem-message problem))
-                (gts-refresh))))))))))
+  (gts--write-title
+   gts--list-id (gts--checked-title title)
+   (lambda (problem)
+     (when problem
+       (message "gts: %s. Press g to check the list before retrying"
+                (gts--problem-message problem))))))
 
 (defun gts--task-at-point ()
   (or (tabulated-list-get-id) (user-error "Move point to a task row")))
+
+(defvar-local gts--edit-list-id nil)
+(defvar-local gts--edit-task-id nil)
+
+(defvar-keymap gts-edit-mode-map
+  :doc "Keymap for editing a Google Tasks title."
+  "C-x C-s" #'gts-edit-save
+  "C-x C-k" #'gts-edit-cancel)
+
+(define-derived-mode gts-edit-mode text-mode "GTS Edit"
+  "Major mode for editing a Google Tasks title."
+  (setq-local header-line-format "C-x C-s Save title    C-x C-k Cancel"))
+
+(defun gts-edit ()
+  "Edit the current task's title in a separate buffer."
+  (interactive)
+  (gts--require-ready)
+  (let* ((list-id gts--list-id)
+         (task-id (gts--task-at-point))
+         (display-title (aref (tabulated-list-get-entry) 1))
+         (title (or (get-text-property 0 'gts-task-title display-title)
+                    display-title))
+         (existing
+          (cl-find-if (lambda (buffer)
+                        (and (equal list-id (buffer-local-value 'gts--edit-list-id buffer))
+                             (equal task-id (buffer-local-value 'gts--edit-task-id buffer))))
+                      (buffer-list)))
+         (buffer (or existing (generate-new-buffer "*Google Task: Edit*"))))
+    (unless existing
+      (with-current-buffer buffer
+        (gts-edit-mode)
+        (setq gts--edit-list-id list-id
+              gts--edit-task-id task-id)
+        (insert title)
+        (goto-char (point-min))
+        (set-buffer-modified-p nil)))
+    (pop-to-buffer buffer)))
+
+(defun gts--close-editor (buffer)
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (set-buffer-modified-p nil)
+      (if (eq (window-buffer (selected-window)) buffer)
+          (quit-window t)
+        (kill-buffer buffer)))))
+
+(defun gts-edit-save ()
+  "Save the edited task title and close the editor on success."
+  (interactive)
+  (unless (derived-mode-p 'gts-edit-mode)
+    (user-error "Open a task editor with gts-edit"))
+  (when gts--busy (user-error "Task title is being saved"))
+  (let ((buffer (current-buffer))
+        (list-id gts--edit-list-id)
+        (task-id gts--edit-task-id)
+        (title (gts--checked-title (buffer-substring-no-properties (point-min) (point-max)))))
+    (gts--start-request
+     (lambda ()
+       (gts--write-title
+        list-id title
+        (lambda (problem)
+          (if problem
+              (progn
+                (when (buffer-live-p buffer)
+                  (with-current-buffer buffer
+                    (setq gts--busy nil buffer-read-only nil)))
+                (message "gts: %s. The edited title has been kept"
+                         (gts--problem-message problem)))
+            (gts--close-editor buffer)
+            (message "Google Tasks title updated")))
+        task-id)))
+    ;; Prevent further changes to the submitted title while saving.
+    (when (and (buffer-live-p buffer) (buffer-local-value 'gts--busy buffer))
+      (with-current-buffer buffer (setq buffer-read-only t)))))
+
+(defun gts-edit-cancel ()
+  "Discard the edited title and close the editor."
+  (interactive)
+  (unless (derived-mode-p 'gts-edit-mode)
+    (user-error "Open a task editor with gts-edit"))
+  (when gts--busy (user-error "Task title is being saved"))
+  (gts--close-editor (current-buffer)))
 
 (defun gts-mark-for-completion ()
   "Mark the current task for completion and move to the next row."
@@ -644,9 +763,7 @@ Call ON-SUCCESS after receiving usable tokens, if provided."
 (defun gts--open-list (item &optional on-error)
   (let* ((id (gethash "id" item))
          (title (gts--one-line (gethash "title" item)))
-         (existing (cl-find id (buffer-list) :test #'equal
-                            :key (lambda (buffer)
-                                   (buffer-local-value 'gts--list-id buffer))))
+         (existing (gts--list-buffer id))
          (buffer (or existing (generate-new-buffer (format "*Google Tasks: %s*" title)))))
     (with-current-buffer buffer
       (unless existing
@@ -665,11 +782,11 @@ Call ON-SUCCESS after receiving usable tokens, if provided."
              (pop-to-buffer buffer)
              (unless on-error (gts--save-last-list id))))))))))
 
-(defun gts--choose-list (items problem)
+(defun gts--choose-list (items problem &optional on-choice)
   (cond
    (problem (message "gts: %s" (gts--problem-message problem)))
    ((null items) (message "No Google Tasks lists"))
-   ((active-minibuffer-window) (message "Run M-x gts-select-list after closing the minibuffer"))
+   ((active-minibuffer-window) (message "Close the minibuffer and retry the Google Tasks command"))
    (t
     (let ((seen (make-hash-table :test #'equal))
           choices)
@@ -685,7 +802,7 @@ Call ON-SUCCESS after receiving usable tokens, if provided."
       (condition-case nil
           (let ((choice (completing-read "Google Tasks list: " choices nil t)))
             (when-let* ((item (cdr (assoc choice choices))))
-              (gts--open-list item)))
+              (funcall (or on-choice #'gts--open-list) item)))
         (quit nil))))))
 
 (defun gts--load-lists (callback &optional after-authorization)
@@ -708,6 +825,38 @@ Call ON-SUCCESS after receiving usable tokens, if provided."
   (interactive)
   (gts--load-lists #'gts--choose-list))
 
+(defun gts--send-task-to-list (item title &optional remember)
+  (let ((id (gethash "id" item)))
+    (gts--write-title
+     id title
+     (lambda (problem)
+       (if problem
+           (message "gts: %s. Check the task list before retrying"
+                    (gts--problem-message problem))
+         (when remember (gts--save-last-list id))
+         (message "Task added to Google Tasks"))))))
+
+;;;###autoload
+(defun gts-send-task (title)
+  "Add the selected text as TITLE to the last selected Google Tasks list.
+If there is no available remembered list, choose one and remember it."
+  (interactive
+   (progn
+     (unless (use-region-p) (user-error "Select a task title first"))
+     (list (buffer-substring-no-properties (region-beginning) (region-end)))))
+  (let ((text (gts--checked-title title))
+        (id (gts--read-last-list)))
+    (gts--load-lists
+     (lambda (items problem)
+       (let ((item (and (not problem) id
+                        (cl-find id items :test #'equal
+                                 :key (lambda (entry) (gethash "id" entry))))))
+         (if item
+             (gts--send-task-to-list item text)
+           (gts--choose-list items problem
+                             (lambda (choice)
+                               (gts--send-task-to-list choice text t)))))))))
+
 (defun gts--resume-list (items problem)
   (let* ((id (and (not problem) (gts--read-last-list)))
          (item (and id (cl-find id items :test #'equal
@@ -725,6 +874,8 @@ Call ON-SUCCESS after receiving usable tokens, if provided."
   "Open the last Google Tasks list, or ask which list to open.
 Start browser authorization when Google Tasks requires it."
   (interactive)
+  ;; Fetch the available lists before resolving the remembered list ID.
+  ;; gts--load-lists also handles authorization and resumes the operation.
   (gts--load-lists #'gts--resume-list))
 
 (provide 'gts)
